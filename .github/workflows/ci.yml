@@ -1,0 +1,37 @@
+name: Offline checks
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: '3.10'
+          - os: ubuntu-latest
+            python: '3.14'
+          - os: windows-latest
+            python: '3.12'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Requirements and privacy fixtures
+        run: python -B -m unittest discover -s scripts -p "test_*.py" -v
+      - name: Initialize an empty public checkout
+        run: python -B scripts/scaffold.py --target .
+      - name: Read-only first result
+        run: python -B scripts/tasker.py list
+      - name: Public source check
+        run: python -B scripts/check_public.py --strict-tree
+      - name: Verified source package
+        run: python -B scripts/package_release.py

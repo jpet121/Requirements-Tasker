@@ -1,0 +1,14 @@
+# Working state; never commit a used workspace
+runs/
+archives/
+.control/
+build/
+verification/
+work/
+dist/
+__pycache__/
+*.pyc
+*.tmp
+*.lock
+.venv/
+.env*

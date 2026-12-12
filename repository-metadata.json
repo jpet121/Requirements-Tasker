@@ -1,0 +1,29 @@
+{
+  "name": "Requirements-Tasker",
+  "description": "Folder-first requirements workflow with fresh reviews, bounded debugging and scoped learning. Preserve sources, decisions and human control before choosing a solution.",
+  "topics": [
+    "requirements-engineering",
+    "python",
+    "cli",
+    "folder-first",
+    "human-in-the-loop",
+    "workflow-automation",
+    "source-traceability",
+    "context-engineering",
+    "debugging",
+    "local-first",
+    "codex",
+    "windows",
+    "debian",
+    "ai-assisted-development"
+  ],
+  "search_keywords": [
+    "requirements tasker",
+    "fresh reviewers",
+    "scoped learning",
+    "bounded debugging",
+    "requirements traceability",
+    "resumable workflow",
+    "human controls"
+  ]
+}
