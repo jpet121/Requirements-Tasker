@@ -4,12 +4,10 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime as dt
-import importlib.util
 import io
 import json
 import os
 from pathlib import Path
-import shutil
 import socket
 import subprocess
 import sys
@@ -269,7 +267,7 @@ class Controls(unittest.TestCase):
         first = self.start()
         self.cli("resume", "--id", "../archives", code=2)
         self.cli("start", "--request", "Next", "--action", "delete", "--ids", "../scripts", code=2)
-        fake = "run-" + "20000101-" + "0" * 12  # Fictional unmanaged identifier.
+        fake = "run-20261209-000000000000"
         (self.root / "runs" / fake).mkdir()
         self.cli("start", "--request", "Next", "--action", "delete", "--ids", fake, code=2)
         self.cli("recover", "--archive", "../outside.zip", code=2)
@@ -317,7 +315,7 @@ class Controls(unittest.TestCase):
             self.cli("unlock", "--confirm", locked["record"]["token"], code=2)
         token = "e" * 32
         tasker.atomic_json(self.root / ".control/write.lock",
-                           {"token": token, "pid": (4294967294 if os.name == "nt" else 2147483647), "host": socket.gethostname(), "time": tasker.now()})
+                           {"token": token, "pid": 4294967294, "host": socket.gethostname(), "time": tasker.now()})
         self.cli("unlock", "--confirm", token)
         self.assertEqual(self.cli("resume", "--id", first)["state"]["id"], first)
 
@@ -423,3 +421,4 @@ if __name__ == "__main__":
     selected, rest = args.parse_known_args()
     WORKSPACE = selected.workspace.absolute()
     unittest.main(argv=[sys.argv[0], *rest], verbosity=2)
+

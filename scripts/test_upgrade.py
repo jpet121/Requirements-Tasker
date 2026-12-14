@@ -1,5 +1,5 @@
 """Requirements-specific/legacy boundaries in disposable copies only."""
-import json,sys,unittest
+import sys,unittest
 sys.dont_write_bytecode=True
 import test_quality as fixtures
 import tasker

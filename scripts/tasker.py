@@ -18,6 +18,7 @@ import sys
 import uuid
 import zipfile
 
+sys.dont_write_bytecode = True
 sys.modules.setdefault("tasker", sys.modules[__name__])
 ROOT = Path(__file__).resolve().parent.parent
 ID = re.compile(r"run-\d{8}-[a-f0-9]{12}\Z")
@@ -27,6 +28,12 @@ KIND = "requirements-tasker-run-v1"
 
 class SafetyError(Exception):
     pass
+
+
+
+def require(condition, message):
+    if not condition:
+        raise SafetyError(message)
 
 
 def now():
@@ -48,21 +55,18 @@ def linked(path):
 
 def safe_component(path):
     if path.exists() or path.is_symlink():
-        if linked(path):
-            raise SafetyError(f"Unsafe link/reparse point: {path}")
+        require(not linked(path), f'Unsafe link/reparse point: {path}')
 
 
 def base_check(root):
     safe_component(root)
     marker = root / ".tasker.json"
     safe_component(marker)
-    if not marker.is_file() or read_json(marker).get("kind") != "requirements-tasker":
-        raise SafetyError("Not a recognized tasker root")
+    require(marker.is_file() and read_json(marker).get('kind') == 'requirements-tasker', 'Not a recognized tasker root')
     for name in ("runs", "archives", ".control"):
         path = root / name
         safe_component(path)
-        if not path.is_dir():
-            raise SafetyError(f"Missing managed directory: {name}")
+        require(path.is_dir(), f'Missing managed directory: {name}')
 
 
 def read_json(path):
@@ -88,8 +92,7 @@ def atomic_json(path, value):
 def inventory(folder):
     """Reject redirected trees, record empty dirs and every byte of each file."""
     safe_component(folder)
-    if not folder.is_dir():
-        raise SafetyError(f"Not a directory: {folder}")
+    require(folder.is_dir(), f'Not a directory: {folder}')
     files, dirs = {}, []
     for current, directories, names in os.walk(folder, followlinks=False):
         current = Path(current)
@@ -102,30 +105,24 @@ def inventory(folder):
             path = current / name
             safe_component(path)
             info = path.stat()
-            if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
-                raise SafetyError(f"Unsafe special file/hard link: {path}")
+            require(stat.S_ISREG(info.st_mode) and (not info.st_nlink > 1), f'Unsafe special file/hard link: {path}')
             data = path.read_bytes()
             after = path.stat()
-            if (info.st_size, info.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
-                raise SafetyError(f"File changed during inventory: {path}")
+            require((info.st_size, info.st_mtime_ns) == (after.st_size, after.st_mtime_ns), f'File changed during inventory: {path}')
             files[path.relative_to(folder).as_posix()] = {"size": len(data), "sha256": digest(data)}
     return {"files": dict(sorted(files.items())), "dirs": sorted(dirs)}
 
 
 def run_path(root, run_id):
-    if not ID.fullmatch(run_id):
-        raise SafetyError(f"Unsafe or invalid run ID: {run_id}")
+    require(ID.fullmatch(run_id), f'Unsafe or invalid run ID: {run_id}')
     folder = root / "runs" / run_id
     safe_component(folder)
-    if not folder.is_dir():
-        raise SafetyError(f"Run missing: {run_id}")
+    require(folder.is_dir(), f'Run missing: {run_id}')
     marker = folder / ".run.json"
     safe_component(marker)
-    if not marker.is_file():
-        raise SafetyError(f"Unmanaged run: {run_id}")
+    require(marker.is_file(), f'Unmanaged run: {run_id}')
     record = read_json(marker)
-    if record.get("kind") != KIND or record.get("id") != run_id:
-        raise SafetyError(f"Unmanaged run: {run_id}")
+    require(record.get('kind') == KIND and record.get('id') == run_id, f'Unmanaged run: {run_id}')
     inventory(folder)  # Validate every descendant before reading/operating.
     return folder
 
@@ -184,9 +181,10 @@ def writer(root):
 
 
 def run_snapshot(root, folder):
+    from quality import METHOD_FILES
     snap = inventory(folder)["files"]
     snap.pop("state.json", None)
-    for relative in ("DECISIONS.md", "TASKER.md", "stages/01-draft.md", "stages/02-review-repair.md", "docs/DEBUG-LEARNING.md", "docs/RECORDS.md", "scripts/tasker.py", "scripts/quality.py", "learning/lessons.json"):
+    for relative in (*METHOD_FILES, "learning/lessons.json"):
         path = root / relative
         safe_component(path.parent)
         safe_component(path)
@@ -200,42 +198,61 @@ def changes(before, after):
             for key in sorted(before.keys() | after.keys()) if before.get(key) != after.get(key)]
 
 
+def input_spec(name):
+    path = Path(name).expanduser().absolute()
+    for ancestor in [*reversed(path.parents), path]:
+        safe_component(ancestor)
+    if path.is_dir():
+        contents = inventory(path)
+        kind = 'directory'
+    elif path.is_file():
+        require(not path.stat().st_nlink > 1, f'Input hard link rejected: {path}')
+        data = path.read_bytes()
+        contents = {'size': len(data), 'sha256': digest(data)}
+        kind = 'file'
+    else:
+        raise SafetyError(f'Input not found: {path}')
+    return {'external_location': str(path), 'kind': kind, 'inventory': contents}
+
+
 def request_spec(args):
     if args.request_file:
         path = Path(args.request_file).expanduser().absolute()
         safe_component(path)
         raw = path.read_bytes()
-        request = raw.decode("utf-8")  # Keep BOM/newlines as original request bytes.
-        origin = {"kind": "external", "location": str(path), "sha256": digest(raw)}
+        request = raw.decode('utf-8')
+        origin = {'kind': 'external', 'location': str(path), 'sha256': digest(raw)}
     else:
-        request = args.request or ""
-        origin = {"kind": "direct request"}
-    if not request.lstrip("\ufeff").strip():
-        raise SafetyError("A nonempty --request or UTF-8 --request-file is required")
-    inputs = []
-    for name in args.input or []:
-        path = Path(name).expanduser().absolute()
-        # Check each existing ancestor as well; a supplied folder must not redirect.
-        for ancestor in [*reversed(path.parents), path]:
-            safe_component(ancestor)
-        if path.is_dir():
-            contents = inventory(path)
-            kind = "directory"
-        elif path.is_file():
-            if path.stat().st_nlink > 1:
-                raise SafetyError(f"Input hard link rejected: {path}")
-            data = path.read_bytes()
-            contents = {"size": len(data), "sha256": digest(data)}
-            kind = "file"
-        else:
-            raise SafetyError(f"Input not found: {path}")
-        inputs.append({"external_location": str(path), "kind": kind, "inventory": contents})
-    return {"request": request, "request_origin": origin,
-            "title": args.title or " ".join(request.split())[:65], "inputs": inputs}
+        request = args.request or ''
+        origin = {'kind': 'direct request'}
+    require(request.lstrip('\ufeff').strip(), 'A nonempty --request or UTF-8 --request-file is required')
+    inputs = [input_spec(name) for name in args.input or []]
+    return {'request': request, 'request_origin': origin,
+            'title': args.title or ' '.join(request.split())[:65], 'inputs': inputs}
 
 
 def make_id():
     return "run-" + dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d") + "-" + uuid.uuid4().hex[:12]
+
+
+def preserve_inputs(staging, spec):
+    sources = [{"id": "SRC-REQUEST", "managed_path": "REQUEST.md", "kind": "original request",
+                "origin": spec["request_origin"], "authority": "owner request; supplied documents are evidence"}]
+    for index, item in enumerate(spec["inputs"], 1):
+        source = Path(item["external_location"])
+        dest_input = staging / "inputs" / (f"{index:03}-" + source.name)
+        if item["kind"] == "directory":
+            shutil.copytree(source, dest_input, symlinks=True)
+            actual = inventory(dest_input)
+        else:
+            shutil.copy2(source, dest_input, follow_symlinks=False)
+            safe_component(dest_input)
+            data = dest_input.read_bytes()
+            actual = {"size": len(data), "sha256": digest(data)}
+        require(actual == item['inventory'], 'Input changed while copying; no run published; staging preserved for investigation')
+        sources.append({"id": f"SRC-{index:03}", "managed_path": dest_input.relative_to(staging).as_posix(),
+                        **item, "authority": "to assess from supplied evidence"})
+    return sources
 
 
 def create_run(root, spec, run_id=None, operation=None):
@@ -251,23 +268,7 @@ def create_run(root, spec, run_id=None, operation=None):
     for relative in ("inputs", "review/contexts", "review/observations"):
         (staging / relative).mkdir(parents=True, exist_ok=True)
     (staging / "REQUEST.md").write_text(spec["request"], encoding="utf-8", newline="\n")
-    sources = [{"id": "SRC-REQUEST", "managed_path": "REQUEST.md", "kind": "original request",
-                "origin": spec["request_origin"], "authority": "owner request; supplied documents are evidence"}]
-    for index, item in enumerate(spec["inputs"], 1):
-        source = Path(item["external_location"])
-        dest_input = staging / "inputs" / (f"{index:03}-" + source.name)
-        if item["kind"] == "directory":
-            shutil.copytree(source, dest_input, symlinks=True)
-            actual = inventory(dest_input)
-        else:
-            shutil.copy2(source, dest_input, follow_symlinks=False)
-            safe_component(dest_input)
-            data = dest_input.read_bytes()
-            actual = {"size": len(data), "sha256": digest(data)}
-        if actual != item["inventory"]:
-            raise SafetyError("Input changed while copying; no run published; staging preserved for investigation")
-        sources.append({"id": f"SRC-{index:03}", "managed_path": dest_input.relative_to(staging).as_posix(),
-                        **item, "authority": "to assess from supplied evidence"})
+    sources = preserve_inputs(staging, spec)
     atomic_json(staging / "sources.json", sources)
     atomic_json(staging / ".run.json", {"kind": KIND, "id": run_id, "operation": operation})
     atomic_json(staging / "reviewers.json", {"pass1": [], "pass2": [], "fresh_context_verified": None})
@@ -289,69 +290,61 @@ def create_run(root, spec, run_id=None, operation=None):
 
 
 def selection(root, args):
-    if args.all and args.ids:
-        raise SafetyError("Choose --all or --ids, not both")
+    require(not args.all or not args.ids, 'Choose --all or --ids, not both')
     ids = [item["id"] for item in active(root)] if args.all else args.ids or []
-    if not ids or len(ids) != len(set(ids)):
-        raise SafetyError("Select at least one distinct managed run ID")
+    require(ids and len(ids) == len(set(ids)), 'Select at least one distinct managed run ID')
     return {run_id: inventory(run_path(root, run_id)) for run_id in sorted(ids)}
 
 
 def plan_path(root, token):
-    if not TOKEN.fullmatch(token):
-        raise SafetyError("Invalid confirmation token")
+    require(TOKEN.fullmatch(token), 'Invalid confirmation token')
     path = root / ".control" / ("plan-" + token + ".json")
     safe_component(path)
     return path
 
 
-def archive_name(token, run_id):
-    return f"{run_id}--{token}.zip"
+
+
 
 
 def verify_zip(path, expected):
     safe_component(path)
     with zipfile.ZipFile(path) as archive:
         members = archive.infolist()
-        if len({m.filename for m in members}) != len(members):
-            raise SafetyError("Duplicate archive member")
+        require(len({m.filename for m in members}) == len(members), 'Duplicate archive member')
         files, dirs = {}, []
         for member in members:
-            name = member.filename.rstrip("/")
+            name = member.filename.rstrip('/')
             pure = PurePosixPath(name)
-            if not name or pure.is_absolute() or ".." in pure.parts or "\\" in name or ":" in name:
-                raise SafetyError("Unsafe archive member")
-            if stat.S_ISLNK(member.external_attr >> 16):
-                raise SafetyError("Archive link rejected")
+            forbidden = (not name, pure.is_absolute(), '..' in pure.parts, '\\' in name, ':' in name)
+            require(not any(forbidden), 'Unsafe archive member')
+            require(not stat.S_ISLNK(member.external_attr >> 16), 'Archive link rejected')
             if member.is_dir():
-                if name not in expected["dirs"]:
-                    raise SafetyError("Unexpected archive directory")
+                require(name in expected['dirs'], 'Unexpected archive directory')
                 dirs.append(name)
-            else:
-                wanted = expected["files"].get(name)
-                if not wanted or member.file_size != wanted["size"]:
-                    raise SafetyError("Unexpected archive file or size; active copy preserved")
-                data = archive.read(member)  # Reads every member and checks CRC/readability.
-                files[name] = {"size": len(data), "sha256": digest(data)}
-        actual = {"files": dict(sorted(files.items())), "dirs": sorted(dirs)}
-    if actual != expected:
-        raise SafetyError("Archive inventory/hash verification failed; active copy preserved")
+                continue
+            wanted = expected['files'].get(name)
+            require(wanted and member.file_size == wanted['size'], 'Unexpected archive file or size; active copy preserved')
+            data = archive.read(member)
+            files[name] = {'size': len(data), 'sha256': digest(data)}
+        actual = {'files': dict(sorted(files.items())), 'dirs': sorted(dirs)}
+    require(actual == expected, 'Archive inventory/hash verification failed; active copy preserved')
     return digest(path.read_bytes())
 
 
+
+
 def publish_archive(root, folder, run_id, expected, plan, planfile):
-    name = archive_name(plan["token"], run_id)
+    name = f"{run_id}--{plan['token']}.zip"
     final = root / "archives" / name
     receipt_path = root / "archives" / (name + ".json")
     safe_component(final)
     safe_component(receipt_path)
     record = plan["archives"].get(run_id)
     if record:
-        if record["location"] != "archives/" + name:
-            raise SafetyError("Archive record path mismatch")
+        require(record['location'] == 'archives/' + name, 'Archive record path mismatch')
         archive_hash = verify_zip(final, expected)
-        if archive_hash != record["sha256"]:
-            raise SafetyError("Published archive has changed; active copy preserved")
+        require(archive_hash == record['sha256'], 'Published archive has changed; active copy preserved')
     elif final.exists():
         # Publication may have succeeded immediately before an interrupted journal write.
         archive_hash = verify_zip(final, expected)
@@ -365,137 +358,130 @@ def publish_archive(root, folder, run_id, expected, plan, planfile):
                 safe_component(source)
                 archive.write(source, relative)
         archive_hash = verify_zip(temp, expected)
-        if inventory(folder) != expected:
-            raise SafetyError("Source changed while archiving; active copy preserved")
+        require(inventory(folder) == expected, 'Source changed while archiving; active copy preserved')
         # Under the tasker write lock; never replace an existing published archive.
-        if final.exists():
-            raise SafetyError("Archive name collision")
+        require(not final.exists(), 'Archive name collision')
         os.rename(temp, final)
     record = {"location": "archives/" + name, "sha256": archive_hash,
               "verified_at": now(), "inventory": expected, "source_id": run_id}
     if receipt_path.exists():
         old = read_json(receipt_path)
-        if old.get("sha256") != archive_hash or old.get("inventory") != expected:
-            raise SafetyError("Archive receipt conflict")
+        require(old.get('sha256') == archive_hash and old.get('inventory') == expected, 'Archive receipt conflict')
     else:
         atomic_json(receipt_path, record)
     plan["archives"][run_id] = record
-    atomic_json(planfile, plan)  # Durably record verification BEFORE active removal.
+    atomic_json(planfile, plan)
 
 
-def remove_run(folder):
-    # Caller has validated exact direct child and rechecked its full inventory.
-    shutil.rmtree(folder)
+# Preserve the failure-injection seam without a forwarding function.
+remove_run = shutil.rmtree
+
+
+def confirmed_plan(root, args, spec):
+    require(not args.all or not args.ids, 'Choose --all or --ids, not both')
+    file = plan_path(root, args.confirm)
+    require(file.is_file(), 'Unknown confirmation token')
+    plan = read_json(file)
+    require(plan['action'] == args.action and plan['spec'] == spec, 'Confirmation does not match action/request/inputs')
+    supplied_ids = sorted(args.ids or [])
+    require(bool(args.all) == plan['all'] and (args.all or supplied_ids == sorted(plan['selected'])), 'Confirmation does not match selected scope')
+    require(not dt.datetime.now(dt.timezone.utc) > dt.datetime.fromisoformat(plan['expires_at']), 'Stale confirmation expired; request a fresh preview')
+    return file, plan
+
+
+
+
+def continue_removal(root, args, plan, run_id, expected, folder):
+    remaining = inventory(folder)
+    require(set(remaining['files']) <= set(expected['files']), 'Partially removed run has changed/new content; preserve for investigation')
+    require(set(remaining['dirs']) <= set(expected['dirs']), 'Partially removed run has changed/new content; preserve for investigation')
+    require(not any((expected['files'][name] != item for name, item in remaining['files'].items())), 'Partially removed run has changed/new content; preserve for investigation')
+    if args.action == 'archive':
+        record = plan['archives'][run_id]
+        require(verify_zip(root / record['location'], expected) == record['sha256'], 'Verified archive changed; partial active run preserved')
+    remove_run(folder)
+    return args.action + ' resumed after partial removal'
+
+
+def remove_selected(root, args, plan, run_id, expected, file):
+    folder = root / 'runs' / run_id
+    safe_component(folder)
+    progress = plan['progress'].get(run_id)
+    if not folder.exists():
+        require(progress in ('removing', 'removed'), 'Run disappeared outside this cleanup; fresh preview required')
+        if args.action == 'archive':
+            record = plan["archives"][run_id]
+            require(verify_zip(root / record['location'], expected) == record['sha256'], "Archive changed after removal")
+        result = 'already removed by this confirmed operation'
+    elif progress == 'removing' and inventory(folder) != expected:
+        result = continue_removal(root, args, plan, run_id, expected, folder)
+    else:
+        run_path(root, run_id)
+        require(inventory(folder) == expected, 'Previewed content changed; active copy preserved; fresh preview required')
+        if args.action == 'archive':
+            publish_archive(root, folder, run_id, expected, plan, file)
+        run_path(root, run_id)
+        require(inventory(folder) == expected, 'Late edit; active copy preserved; fresh preview required')
+        plan['progress'][run_id] = 'removing'
+        atomic_json(file, plan)
+        remove_run(folder)
+        result = 'archived and removed' if args.action == 'archive' else 'deleted'
+    plan['progress'][run_id] = 'removed'
+    atomic_json(file, plan)
+    return result
 
 
 def execute_plan(root, args, spec):
-    if args.all and args.ids:
-        raise SafetyError("Choose --all or --ids, not both")
-    file = plan_path(root, args.confirm)
-    if not file.is_file():
-        raise SafetyError("Unknown confirmation token")
-    plan = read_json(file)
-    if plan["action"] != args.action or plan["spec"] != spec:
-        raise SafetyError("Confirmation does not match action/request/inputs")
-    supplied_ids = sorted(args.ids or [])
-    if bool(args.all) != plan["all"] or (not args.all and supplied_ids != sorted(plan["selected"])):
-        raise SafetyError("Confirmation does not match selected scope")
-    if dt.datetime.now(dt.timezone.utc) > dt.datetime.fromisoformat(plan["expires_at"]):
-        raise SafetyError("Stale confirmation expired; request a fresh preview")
+    file, plan = confirmed_plan(root, args, spec)
     results = {}
-    for run_id, expected in plan["selected"].items():
+    for run_id, expected in plan['selected'].items():
         try:
-            folder = root / "runs" / run_id
-            safe_component(folder)
-            if not folder.exists():
-                if plan["progress"].get(run_id) in ("removing", "removed"):
-                    if args.action == "archive":
-                        record = plan["archives"][run_id]
-                        if verify_zip(root / record["location"], expected) != record["sha256"]:
-                            raise SafetyError("Archive changed after removal")
-                    plan["progress"][run_id] = "removed"
-                    results[run_id] = "already removed by this confirmed operation"
-                    atomic_json(file, plan)
-                    continue
-                raise SafetyError("Run disappeared outside this cleanup; fresh preview required")
-            if plan["progress"].get(run_id) == "removing" and inventory(folder) != expected:
-                remaining = inventory(folder)
-                if (not set(remaining["files"]) <= set(expected["files"]) or
-                    not set(remaining["dirs"]) <= set(expected["dirs"]) or
-                    any(expected["files"][name] != item for name, item in remaining["files"].items())):
-                    raise SafetyError("Partially removed run has changed/new content; preserve for investigation")
-                if args.action == "archive":
-                    record = plan["archives"][run_id]
-                    if verify_zip(root / record["location"], expected) != record["sha256"]:
-                        raise SafetyError("Verified archive changed; partial active run preserved")
-                # Only missing original members are tolerated after durable removal intent.
-                # A removed marker is possible; the confirmed journal still binds the exact child.
-                remove_run(folder)
-                plan["progress"][run_id] = "removed"
-                results[run_id] = args.action + " resumed after partial removal"
-                atomic_json(file, plan)
-                continue
-            run_path(root, run_id)
-            if inventory(folder) != expected:
-                raise SafetyError("Previewed content changed; active copy preserved; fresh preview required")
-            if args.action == "archive":
-                publish_archive(root, folder, run_id, expected, plan, file)
-            # Recheck path and all content immediately before removal.
-            run_path(root, run_id)
-            if inventory(folder) != expected:
-                raise SafetyError("Late edit; active copy preserved; fresh preview required")
-            plan["progress"][run_id] = "removing"
-            atomic_json(file, plan)
-            remove_run(folder)
-            plan["progress"][run_id] = "removed"
-            atomic_json(file, plan)
-            results[run_id] = "archived and removed" if args.action == "archive" else "deleted"
+            results[run_id] = remove_selected(root, args, plan, run_id, expected, file)
         except (SafetyError, OSError, ValueError, RuntimeError, EOFError, zipfile.BadZipFile) as exc:
-            results[run_id] = "PRESERVED/INCOMPLETE: " + str(exc)
-    okay = all(plan["progress"].get(run_id) == "removed" and not results[run_id].startswith("PRESERVED")
-               for run_id in plan["selected"])
+            results[run_id] = 'PRESERVED/INCOMPLETE: ' + str(exc)
+    okay = all(plan['progress'].get(run_id) == 'removed' and not results[run_id].startswith('PRESERVED')
+               for run_id in plan['selected'])
+    run_id = None
     if okay:
-        # Deterministic per-plan ID allows retry without creating a second new run.
-        run_id = create_run(root, spec, plan["new_run_id"], plan["token"])
-        plan["new_run_started"] = run_id
+        run_id = create_run(root, spec, plan['new_run_id'], plan['token'])
+        plan['new_run_started'] = run_id
         atomic_json(file, plan)
-    else:
-        run_id = None
-    return {"results": results, "new_run_started": run_id,
-            "archives": {key: value["location"] for key, value in plan["archives"].items()}}, 0 if okay else 2
+    return {'results': results, 'new_run_started': run_id,
+            'archives': {key: value['location'] for key, value in plan['archives'].items()}}, 0 if okay else 2
+
+
+def preview_cleanup(root, args, spec, rows):
+    selected = selection(root, args)
+    token = uuid.uuid4().hex
+    plan = {'token': token, 'action': args.action, 'spec': spec,
+            'all': bool(args.all), 'selected': selected, 'created_at': now(),
+            'expires_at': (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=24)).isoformat(),
+            'archives': {}, 'progress': {}, 'new_run_id': make_id(), 'new_run_started': None}
+    atomic_json(plan_path(root, token), plan)
+    return {'preview': {'action': args.action, 'runs': [r for r in rows if r['id'] in selected],
+                        'contents': selected, 'new_request_title': spec['title']},
+            'confirmation_token': token, 'expires_at': plan['expires_at'],
+            'instruction': 'Ask owner to confirm exact action, IDs and contents; repeat command with --confirm token',
+            'new_run_started': None}, 0
 
 
 def start(root, args):
-    if args.action == "cancel":
-        if args.confirm:
-            raise SafetyError("Cancel does not accept confirmation")
-        return {"cancelled": True, "new_run_started": None}, 0
+    if args.action == 'cancel':
+        require(not args.confirm, 'Cancel does not accept confirmation')
+        return {'cancelled': True, 'new_run_started': None}, 0
     spec = request_spec(args)
-    if args.confirm and args.action not in ("archive", "delete"):
-        raise SafetyError("Confirmation applies only to archive/delete")
+    require(not args.confirm or args.action in ('archive', 'delete'), 'Confirmation applies only to archive/delete')
     with writer(root):
         if args.confirm:
             return execute_plan(root, args, spec)
         rows = active(root)
-        if args.action in ("archive", "delete"):
-            selected = selection(root, args)
-            token = uuid.uuid4().hex
-            plan = {"token": token, "action": args.action, "spec": spec,
-                    "all": bool(args.all), "selected": selected, "created_at": now(),
-                    "expires_at": (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=24)).isoformat(),
-                    "archives": {}, "progress": {}, "new_run_id": make_id(), "new_run_started": None}
-            atomic_json(plan_path(root, token), plan)
-            return {"preview": {"action": args.action, "runs": [r for r in rows if r["id"] in selected],
-                                "contents": selected, "new_request_title": spec["title"]},
-                    "confirmation_token": token, "expires_at": plan["expires_at"],
-                    "instruction": "Ask owner to confirm exact action, IDs and contents; repeat command with --confirm token",
-                    "new_run_started": None}, 0
-        if args.ids or args.all:
-            raise SafetyError("--ids/--all require archive or delete")
+        if args.action in ('archive', 'delete'):
+            return preview_cleanup(root, args, spec, rows)
+        require(not args.ids and (not args.all), '--ids/--all require archive or delete')
         if rows and not args.action:
-            return {"active_runs": rows, "choices": ["archive", "delete", "keep", "cancel"],
-                    "new_run_started": None}, 0
-        return {"new_run_started": create_run(root, spec)}, 0
+            return {'active_runs': rows, 'choices': ['archive', 'delete', 'keep', 'cancel'],
+                    'new_run_started': None}, 0
+        return {'new_run_started': create_run(root, spec)}, 0
 
 
 def resume(root, args):
@@ -515,112 +501,132 @@ def resume(root, args):
 
 
 def managed_relative(folder, value, text_required=True):
-    pure = PurePosixPath(value.replace("\\", "/"))
-    if pure.is_absolute() or not pure.parts or ".." in pure.parts or ":" in value:
-        raise SafetyError("Output must be run-relative")
+    pure = PurePosixPath(value.replace('\\', '/'))
+    forbidden = (pure.is_absolute(), not pure.parts, '..' in pure.parts, ':' in value)
+    require(not any(forbidden), 'Output must be run-relative')
     path = folder.joinpath(*pure.parts)
     for parent in reversed(path.parents):
         if parent == folder or folder in parent.parents:
             safe_component(parent)
     safe_component(path)
-    if not path.is_file():
-        raise SafetyError("Evidence file is missing")
-    if text_required and (not path.read_text(encoding="utf-8").strip() or "Not yet completed." in path.read_text(encoding="utf-8")):
-        raise SafetyError("Output is missing or still a scaffold")
+    require(path.is_file(), 'Evidence file is missing')
+    if text_required:
+        content = path.read_text(encoding='utf-8')
+        require(content.strip() and 'Not yet completed.' not in content, 'Output is missing or still a scaffold')
     return pure.as_posix()
+
+
+def assertion_context(root, folder, state, args):
+    from quality import protocol_enabled, claim_status, frozen, FINAL
+    strict = protocol_enabled(folder)
+    requested = any((args.review_complete, args.user_validated, args.owner_approved))
+    require(strict or not requested, 'Historical review is unverified by new controls. Explicitly prepare a quality review before asserting new assurance; old records are preserved')
+    require(not requested or args.evidence, 'An assertion of review, user validation or owner approval requires actual evidence')
+    evidence_ref = None
+    if args.evidence and strict:
+        evidence_name = managed_relative(folder, args.evidence)
+        evidence_ref = {'path': evidence_name, 'sha256': digest((folder / evidence_name).read_bytes())}
+    if strict:
+        claims = claim_status(root, folder, state)
+    else:
+        claims = {k: state.get(k, False) for k in ('review_complete', 'user_validated', 'owner_approved')}
+    binding = frozen(root, folder, FINAL) if requested else None
+    return {'strict': strict, 'claims': claims, 'binding': binding, 'evidence': evidence_ref}
+
+
+def checkpoint_output(root, folder, state, args, context):
+    output = managed_relative(folder, args.output) if args.output else state['authoritative_output']
+    reopening = state['stage'] == 'complete' and args.stage != 'complete'
+    reviewed = args.review_complete if reopening else context['claims']['review_complete'] or args.review_complete
+    if args.stage == 'complete':
+        require(output and reviewed, 'Complete stage requires a reviewed authoritative output')
+        require(output == 'REQUIREMENTS.md', 'Complete authoritative output must be canonical REQUIREMENTS.md; keep supporting artifacts separate')
+        managed_relative(folder, output)
+        if context['strict']:
+            from quality import review_status, refs, FINAL
+            status = review_status(root, folder)
+            require(status["review_complete"], "Complete requires current practitioner and outside closure evidence; use review status")
+            refs(folder, FINAL)
+    return output, reopening, reviewed
+
+
+def save_checkpoint_claims(folder, state, args, context, reopening):
+    if reopening:
+        if context['strict']:
+            state['review_cycle'] = state.get('review_cycle', 0) + 1
+        state['change_history'].append({'at': now(), 'event':
+            'Completed work reopened; prior claim evidence retained; current review/validation/approval claims reset unless newly asserted'})
+    if args.evidence:
+        state['claim_evidence'].append({'at': now(), 'evidence': args.evidence,
+                                       'review_cycle': state.get('review_cycle', 0),
+                                       'artifact': context['evidence'], 'binding': context['binding'],
+                                       'review_complete': args.review_complete, 'user_validated': args.user_validated,
+                                       'owner_approved': args.owner_approved})
+    atomic_json(folder / 'state.json', state)
+
+
+def checkpoint_changes(root, folder, state, args):
+    snapshot = run_snapshot(root, folder)
+    changed = changes(state['snapshot'], snapshot)
+    if changed:
+        record = {'at': now(), 'changes': changed, 'decision_ref': args.decision_ref,
+                  'reason': 'See decision entry' if args.decision_ref else 'reason not supplied'}
+        state['change_history'].append(record)
+        if not args.decision_ref:
+            state['unexplained_changes'].append(record)
+    return snapshot
 
 
 def checkpoint(root, args):
     with writer(root):
         folder = run_path(root, args.id)
-        state = read_json(folder / "state.json")
-        from quality import protocol_enabled
-        strict = protocol_enabled(folder)
-        if not strict and any((args.review_complete,args.user_validated,args.owner_approved)):
-            raise SafetyError("Historical review is unverified by new controls. Explicitly prepare a quality review before asserting new assurance; old records are preserved")
-        if any((args.review_complete, args.user_validated, args.owner_approved)) and not args.evidence:
-            raise SafetyError("An assertion of review, user validation or owner approval requires actual evidence")
-        evidence_ref = None
-        if args.evidence and strict:
-            evidence_name = managed_relative(folder, args.evidence)
-            evidence_ref = {"path": evidence_name, "sha256": digest((folder / evidence_name).read_bytes())}
+        state = read_json(folder / 'state.json')
+        context = assertion_context(root, folder, state, args)
+        # Validate decision provenance before output checks, matching the recorded interface.
         if args.decision_ref:
-            decisions = (folder / "DECISIONS.md").read_text(encoding="utf-8") + (root / "DECISIONS.md").read_text(encoding="utf-8")
-            if args.decision_ref not in decisions:
-                raise SafetyError("Decision reference not found in applicable decision logs")
-        output = managed_relative(folder, args.output) if args.output else state["authoritative_output"]
-        reopening = state["stage"] == "complete" and args.stage != "complete"
-        from quality import claim_status, frozen, FINAL
-        claims = claim_status(root, folder, state) if strict else {k:state.get(k,False) for k in ("review_complete","user_validated","owner_approved")}
-        claim_binding = frozen(root, folder, FINAL) if any((args.review_complete,args.user_validated,args.owner_approved)) else None
-        reviewed = args.review_complete if reopening else claims["review_complete"] or args.review_complete
-        if args.stage == "complete" and (not output or not reviewed):
-            raise SafetyError("Complete stage requires a reviewed authoritative output")
-        if args.stage == "complete":
-            if output != "REQUIREMENTS.md":
-                raise SafetyError("Complete authoritative output must be canonical REQUIREMENTS.md; keep supporting artifacts separate")
-            managed_relative(folder, output)
-            from quality import validate_completion
-            if strict:
-                validate_completion(root, folder)
-        snapshot = run_snapshot(root, folder)
-        changed = changes(state["snapshot"], snapshot)
-        if changed:
-            record = {"at": now(), "changes": changed, "decision_ref": args.decision_ref,
-                      "reason": "See decision entry" if args.decision_ref else "reason not supplied"}
-            state["change_history"].append(record)
-            if not args.decision_ref:
-                state["unexplained_changes"].append(record)
+            decisions = (folder / 'DECISIONS.md').read_text(encoding='utf-8') + (root / 'DECISIONS.md').read_text(encoding='utf-8')
+            require(args.decision_ref in decisions, 'Decision reference not found in applicable decision logs')
+        output, reopening, reviewed = checkpoint_output(root, folder, state, args, context)
+        snapshot = checkpoint_changes(root, folder, state, args)
         state.update(stage=args.stage, authoritative_output=output, next_action=args.next,
-                     completed_work=args.completed if args.completed is not None else state["completed_work"],
-                     pending_issues=args.pending if args.pending is not None else state["pending_issues"],
+                     completed_work=args.completed if args.completed is not None else state['completed_work'],
+                     pending_issues=args.pending if args.pending is not None else state['pending_issues'],
                      checkpoint_at=now(), snapshot=snapshot, review_complete=reviewed,
-                     user_validated=args.user_validated if reopening else claims["user_validated"] or args.user_validated,
-                     owner_approved=args.owner_approved if reopening else claims["owner_approved"] or args.owner_approved)
-        if reopening:
-            if strict:
-                state['review_cycle']=state.get('review_cycle',0)+1
-            state["change_history"].append({"at": now(), "event": "Completed work reopened; prior claim evidence retained; current review/validation/approval claims reset unless newly asserted"})
-        if args.evidence:
-            state["claim_evidence"].append({"at": now(), "evidence": args.evidence,
-                                           "review_cycle":state.get('review_cycle',0),
-                                           "artifact": evidence_ref,
-                                           "binding": claim_binding,
-                                           "review_complete": args.review_complete, "user_validated": args.user_validated,
-                                           "owner_approved": args.owner_approved})
-        atomic_json(folder / "state.json", state)
-    return {"id": args.id, "stage": state["stage"], "authoritative_output": output,
-            "unexplained_change_records": len(state["unexplained_changes"])}, 0
+                     user_validated=args.user_validated if reopening else context['claims']['user_validated'] or args.user_validated,
+                     owner_approved=args.owner_approved if reopening else context['claims']['owner_approved'] or args.owner_approved)
+        save_checkpoint_claims(folder, state, args, context, reopening)
+    return {'id': args.id, 'stage': state['stage'], 'authoritative_output': output,
+            'unexplained_change_records': len(state['unexplained_changes'])}, 0
+
+
+def extract_archive(archive, staging):
+    with zipfile.ZipFile(archive) as bundle:
+        for member in bundle.infolist():
+            path = staging.joinpath(*PurePosixPath(member.filename).parts)
+            if member.is_dir():
+                path.mkdir(parents=True, exist_ok=True)
+                continue
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("xb") as stream:
+                stream.write(bundle.read(member))
 
 
 def recover(root, args):
     name = args.archive
-    if Path(name).name != name or "/" in name or "\\" in name or not name.endswith(".zip"):
-        raise SafetyError("Select an archive filename directly inside archives/")
+    require(Path(name).name == name and '/' not in name and ('\\' not in name) and name.endswith('.zip'), 'Select an archive filename directly inside archives/')
     with writer(root):
         archive = root / "archives" / name
         receipt_path = root / "archives" / (name + ".json")
         safe_component(receipt_path)
         receipt = read_json(receipt_path)
-        if receipt["location"] != "archives/" + name:
-            raise SafetyError("Archive receipt location mismatch")
-        if verify_zip(archive, receipt["inventory"]) != receipt["sha256"]:
-            raise SafetyError("Archive hash mismatch")
+        require(receipt['location'] == 'archives/' + name, 'Archive receipt location mismatch')
+        require(verify_zip(archive, receipt['inventory']) == receipt['sha256'], 'Archive hash mismatch')
         run_id = make_id()
         staging = root / ".control" / ("recovery-" + uuid.uuid4().hex)
         staging.mkdir()
-        with zipfile.ZipFile(archive) as bundle:
-            for member in bundle.infolist():
-                path = staging.joinpath(*PurePosixPath(member.filename).parts)
-                if member.is_dir():
-                    path.mkdir(parents=True, exist_ok=True)
-                else:
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    with path.open("xb") as stream:
-                        stream.write(bundle.read(member))
+        extract_archive(archive, staging)
         recovered_inventory = inventory(staging)
-        if recovered_inventory != receipt["inventory"]:
-            raise SafetyError("Recovery comparison failed; recovered staging retained")
+        require(recovered_inventory == receipt['inventory'], 'Recovery comparison failed; recovered staging retained')
         atomic_json(staging / ".run.json", {"kind": KIND, "id": run_id, "recovered_from": receipt["source_id"]})
         state = read_json(staging / "state.json")
         state["id"] = run_id
@@ -645,10 +651,8 @@ def unlock(root, args):
     local = record["host"] == socket.gethostname()
     alive = process_alive(record["pid"]) if local else None
     if args.confirm:
-        if args.confirm != record["token"] or not local or alive:
-            raise SafetyError("Lock is active, foreign, or confirmation mismatched; preserved")
-        if read_json(path) != record:
-            raise SafetyError("Lock changed; preserved")
+        require(args.confirm == record['token'] and local and (not alive), 'Lock is active, foreign, or confirmation mismatched; preserved')
+        require(read_json(path) == record, 'Lock changed; preserved')
         path.unlink()
         return {"unlocked": True}, 0
     return {"locked": True, "record": record, "local_process_alive": alive}, 0

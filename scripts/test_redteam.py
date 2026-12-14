@@ -1,5 +1,4 @@
 """Regression checks from the fresh senior red-team pass; identities are synthetic."""
-import json
 import sys
 import unittest
 sys.dont_write_bytecode=True
