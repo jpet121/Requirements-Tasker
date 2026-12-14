@@ -56,4 +56,4 @@ Inspect unlock before confirming release of a dead local lock; investigate live 
 Copy the complete folder to move existing work; recreate the destination's Python environment as needed.
 Use scaffold for a clean installation or preservation-aware comparison, rather than overwriting user edits.
 Follow [record formats](docs/RECORDS.md) for quality commands and [the file map](docs/FILES.md) for maintenance.
-Consult BUILD_VERIFICATION.md for the current cleanup evidence route.
+Follow [verification](BUILD_VERIFICATION.md) for current source checks and evidence limits.
