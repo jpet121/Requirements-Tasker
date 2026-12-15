@@ -34,6 +34,8 @@ Begin REQUIREMENTS.md with scope and exclusions.
 Use one numbered requirements list with stable IDs, plain obligations, and linked observable criteria.
 Link each entry's source/status mapping to TRACEABILITY.md.
 Place unresolved questions and proposals after the requirements list.
+Carry sourced language/execution constraints and essential unknowns into the Step 3 handoff.
+Distinguish owner language mandates from an engineering choice still awaiting solution selection.
 Keep history and reviewer notes in supporting records.
 
 Account for explicit needs, source every addition or label it proposed, and dispose of material findings.
