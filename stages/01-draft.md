@@ -18,11 +18,10 @@ Retrieve applicable advisory lessons only from known project facts.
 
 ## Capture execution and language constraints
 
-Identify whether the requested outcome involves existing tools, scripts, or a new application.
-Preserve explicit Python-only, Rust-only, or combined-language mandates with their source IDs.
-Capture deployment, existing-code, interface, performance, and maintenance constraints affecting the language choice.
-Separate build/compiler needs from end-user runtimes; identify essential unknowns without inventing constraints.
-Carry these constraints into REQUIREMENTS.md; leave the justified language selection to Step 3.
+Capture the requested execution form and sourced Python-only, Rust-only, or combined-language mandates.
+Record source IDs, deployment, existing code/interfaces, performance, maintenance constraints, and essential unknowns.
+Separate build/compiler prerequisites from end-user runtimes.
+Carry these constraints into REQUIREMENTS.md for Step 3 selection.
 
 Save the complete first-pass draft, selections, traceability, and local decisions.
 Account for every explicit need with an ID or documented open decision.

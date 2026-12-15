@@ -1,4 +1,4 @@
-"""Check the reviewed public files and Git index for private runtime data or common secrets."""
+"""Check public sources and the Git index for private data and secrets."""
 import argparse
 import json
 from pathlib import Path, PurePosixPath
@@ -15,26 +15,32 @@ PATTERNS=[
     ('API key shape',re.compile(r'\bsk-(?:proj-)?[A-Za-z0-9_-]{24,}')),
     ('private key',re.compile(r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----')),
 ]
+REDACTIONS={'scripts/test_controls.py':('fake = "run-'+'20261209-'+'0'*12+'"','fake = "fictional missing run"')}
+
+def require(condition,message):
+    if not condition:raise ValueError(message)
+
+def unsafe_path(name):
+    rel=PurePosixPath(name)
+    return any((rel.is_absolute(),'..' in rel.parts,'\\' in name,':' in name))
 
 def private_path(name):
     parts=PurePosixPath(name).parts
-    return (not parts or parts[0] in RUNTIME  or
-            any(p=='__pycache__' for p in parts) or
+    return (not parts or parts[0] in RUNTIME or '__pycache__' in parts or
             (parts[0]=='stages' and 'output' in parts) or
-            (len(parts)>1 and parts[:2] in (('build','checkpoints'),('build','validation'))) or
             any(p.startswith('.env') for p in parts) or name.endswith(('.pyc','.tmp','.lock','.zip','.pdf')))
 
 def public_path(root,name):
     rel=PurePosixPath(name)
-    if rel.is_absolute() or '..' in rel.parts or '\\' in name or ':' in name or private_path(name):
-        raise ValueError('Not a public source path: '+name)
+    require(not (unsafe_path(name) or private_path(name)),
+            'Not a public source path: '+name)
     root=Path(root).resolve();path=root.joinpath(*rel.parts)
     cursor=path
     while cursor!=root:
-        if cursor.is_symlink() or (hasattr(cursor,'is_junction') and cursor.is_junction()):
-            raise ValueError('Linked public path refused: '+name)
+        require(not (cursor.is_symlink() or (hasattr(cursor,'is_junction') and cursor.is_junction())),
+                'Linked public path refused: '+name)
         cursor=cursor.parent
-    if not path.resolve().is_relative_to(root):raise ValueError('Public path escapes the source tree: '+name)
+    require(path.resolve().is_relative_to(root),'Public path escapes the source tree: '+name)
     return path
 
 def public_files(root):
@@ -45,36 +51,52 @@ def public_files(root):
     for name in names:public_path(root,name)
     return names
 
+def inventory_findings(root,names,strict_tree):
+    names=set(names)
+    findings=[]
+    if (root/'.git').exists():
+        result=subprocess.run(
+            ['git','-C',str(root),'ls-files','-z'],
+            capture_output=True,text=True,encoding='utf-8',
+        )
+        require(not result.returncode,'Cannot inspect the Git index')
+        for name in filter(None,result.stdout.split('\0')):
+            if private_path(name) or name not in names:
+                findings.append({
+                    'path':name,
+                    'reason':'Git index contains a file outside the public allowlist',
+                })
+    if strict_tree:
+        for path in root.rglob('*'):
+            rel=path.relative_to(root)
+            if all((set(rel.parts).isdisjoint(RUNTIME),path.is_file(),
+                    rel.as_posix() not in names,not private_path(rel.as_posix()))):
+                findings.append({
+                    'path':rel.as_posix(),
+                    'reason':'unlisted source-tree file',
+                })
+    return findings
+
 def scan(root,strict_tree=False):
-    root=Path(root).resolve();names=public_files(root);findings=[]
+    root=Path(root).resolve();names=public_files(root);findings=[];contents={}
     for name in names:
         path=public_path(root,name)
         if not path.is_file():findings.append({'path':name,'reason':'missing public file'});continue
-        try:text=path.read_text(encoding='utf-8-sig')
+        try:text=path.read_text(encoding='utf-8')
         except UnicodeError:findings.append({'path':name,'reason':'unreviewed binary file'});continue
-        screened = text.replace('fake = "run-' + '20261209-' + '0' * 12 + '"', 'fake = "fictional missing run"') if name == 'scripts/test_controls.py' else text
-        for label,pattern in PATTERNS:
-            if pattern.search(screened):findings.append({'path':name,'reason':label})
+        contents[name]=text
+        screened=text.replace(*REDACTIONS.get(name,('','')))
+        hits=filter(lambda item:item[1].search(screened),PATTERNS)
+        findings.extend({'path':name,'reason':label} for label,_ in hits)
     expected_decisions='# Workspace decisions\n\nNo decisions recorded. Follow TASKER.md for scoped decision records.\n'
-    if not (root/'DECISIONS.md').is_file() or (root/'DECISIONS.md').read_text(encoding='utf-8')!=expected_decisions:
+    if contents.get('DECISIONS.md')!=expected_decisions:
         findings.append({'path':'DECISIONS.md','reason':'public source needs the empty decision template'})
     try:
-        if json.loads((root/'learning/lessons.json').read_text(encoding='utf-8'))!={'format':1,'lessons':[],'history':[]}:
+        if json.loads(contents.get('learning/lessons.json',''))!={'format':1,'lessons':[],'history':[]}:
             findings.append({'path':'learning/lessons.json','reason':'used learning registry is private runtime data'})
     except (OSError,ValueError):
         findings.append({'path':'learning/lessons.json','reason':'missing or invalid empty registry'})
-    if (root/'.git').exists():
-        result=subprocess.run(['git','-C',str(root),'ls-files','-z'],capture_output=True,text=True,encoding='utf-8')
-        if result.returncode:raise ValueError('Cannot inspect the Git index')
-        for name in result.stdout.split('\0'):
-            if name and (private_path(name) or name not in names):
-                findings.append({'path':name,'reason':'Git index contains a file outside the public allowlist'})
-    if strict_tree:
-        for path in root.rglob('*'):
-            rel=path.relative_to(root).as_posix()
-            if any(part in RUNTIME for part in path.relative_to(root).parts):continue
-            if path.is_file() and rel not in names and not private_path(rel):
-                findings.append({'path':rel,'reason':'unlisted source-tree file'})
+    findings.extend(inventory_findings(root,names,strict_tree))
     return {'ok':not findings,'public_files':len(names),'findings':findings,
             'scope':'Allowlisted files and Git index; optional clean-tree check. Pattern checks do not replace human review.'}
 
@@ -84,7 +106,7 @@ if __name__=='__main__':
     parser.add_argument('--strict-tree',action='store_true')
     args=parser.parse_args()
     try:result=scan(args.root,args.strict_tree)
-    except (ValueError,OSError,KeyError,json.JSONDecodeError) as error:
+    except (ValueError,OSError,KeyError) as error:
         result={'ok':False,'error':str(error)}
     print(json.dumps(result,indent=2))
     raise SystemExit(0 if result['ok'] else 1)
