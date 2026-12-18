@@ -1,25 +1,17 @@
-# Record and apply decisions
+# Apply decisions
 
-Read root DECISIONS.md and the selected run's DECISIONS.md before affected work.
-Apply operative choices within their actual authority, scope, and explicit supersession.
-Treat root entries as lasting operation and run entries as request-local choices.
-Promote a local choice only on explicit owner direction.
-Preserve superseded entries and earlier reasons.
+Use this index only when Resume reports `decisions.index_current`. Otherwise read root `DECISIONS.md` in full.
+Always read the selected run's decisions before affected work. Check exact entries for consequential details, conflicts or uncertainty.
+Preserve actor, scope, precedence, reasons and superseded history. Only the owner can promote a local choice.
 
-Record each material choice with:
+## Root index
 
-- Stable ID and actual date/time.
-- Actor and type: owner decision, agent implementation choice, proposal, or hypothesis.
-- Actual decision/change and previous value.
-- Actual supplied reason, or "reason not supplied".
-- Discussed rejected alternatives and reasons; avoid inventing them.
-- Affected files, run, requirement/acceptance IDs, and supersession links.
+No workspace decisions are recorded in the public template. Read the full root log whenever the index is stale.
 
-Distinguish reading, recording, applying, and verifying a choice.
-Adjust the next affected action after an authorized operative decision.
-Use the CLI's change report and an actual decision reference when checkpointing explained changes.
-Treat hashes as byte identities rather than proof of intent or agreement.
-Surface consequential unresolved meaning or authority conflicts; continue independent work.
-Preserve material source amendments and obtain affected independent interpretation before dependent work.
-Avoid treating an engineering classification as permission to disguise an owner scope change.
-Keep approval and user validation tied to actual evidence and current artifacts.
+## Recording decisions
+
+Record stable ID, timestamp, actor, type, change, prior value, supplied reason or its absence, discussed alternatives, affected files/run/IDs and supersession.
+Separate proposals, hypotheses, owner choices and implementation decisions. Apply and verify authorized changes.
+Use actual decision references with the change report. Hashes identify bytes, not intent.
+Escalate consequential conflicts while continuing unaffected work. Preserve amendments and require independent interpretation of owner scope changes.
+When updating this index, reconcile every operative entry before updating its digest in scripts/tasker.py.

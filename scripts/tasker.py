@@ -140,6 +140,7 @@ def active(root):
 
 
 def process_alive(pid):
+    require(type(pid) is int and 0 < pid <= 0xffffffff, "Invalid process ID; preserve the lock")
     if os.name == "nt":
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
@@ -156,7 +157,7 @@ def process_alive(pid):
     try:
         os.kill(pid, 0)
         return True
-    except ProcessLookupError:
+    except (ProcessLookupError, OverflowError):  # A positive PID outside native pid_t cannot exist locally.
         return False
     except PermissionError:
         return True
@@ -484,20 +485,52 @@ def start(root, args):
         return {'new_run_started': create_run(root, spec)}, 0
 
 
+# Review both files together. Any edit forces a full read until reconciled.
+DECISION_INDEX = "363c61574f0a14521855926f49f02471b03862ed0ac6ac7c690585376cbb6808"
+
+
+def compact_resume(answer, root, all_changes):
+    saved = answer["state"]
+    # Saved claims can be stale. Expose live claims separately, never silently endorse old flags.
+    keys = ("id", "title", "stage", "created_at", "checkpoint_at", "completed_work", "pending_issues",
+            "authoritative_output", "next_action", "quality_protocol", "review_cycle", "unexplained_changes")
+    answer["state"] = {k: saved[k] for k in keys if k in saved}
+    answer["state_details"] = answer["run"] + "/state.json"
+    changed = answer["changed_since_checkpoint"]
+    answer["change_count"] = len(changed)
+    answer["changes_truncated"] = not all_changes and len(changed) > 12
+    if answer["changes_truncated"]:
+        answer["changed_since_checkpoint"] = changed[:12]
+        answer["change_instruction"] = "Add --all-changes before acting. Preserve edits and investigate unknowns."
+    index = "docs/DECISIONS.md"
+    pair = [answer.pop("root_decisions"), (root / index).read_text(encoding="utf-8")]
+    current = digest(canonical(pair).encode("utf-8")) == DECISION_INDEX
+    answer.pop("run_decisions")
+    answer["decisions"] = {"index_current": current, "root": "DECISIONS.md",
+                           "read_before_work": [index if current else "DECISIONS.md",
+                                                answer["run"] + "/DECISIONS.md"]}
+    return answer
+
+
 def resume(root, args):
+    summary = getattr(args, "summary", False)
+    all_changes = getattr(args, "all_changes", False)
+    require(summary or not all_changes, "--all-changes requires --summary")
     folder = run_path(root, args.id)
     state = read_json(folder / "state.json")
     changed = changes(state.get("snapshot", {}), run_snapshot(root, folder))
     from quality import review_status, claim_status
-    return {"run": "runs/" + args.id, "state": state, "changed_since_checkpoint": changed,
-            "current_review": review_status(root, folder),
-            "current_claims": claim_status(root, folder, state),
+    status = review_status(root, folder)
+    answer = {"run": "runs/" + args.id, "state": state, "changed_since_checkpoint": changed,
+            "current_review": status,
+            "current_claims": claim_status(root, folder, state, status),
             "change_instruction": "Preserve changes; consult decisions for known reasons; flag unknown reasons; reopen affected work only",
             "root_decisions": (root / "DECISIONS.md").read_text(encoding="utf-8"),
             "run_decisions": (folder / "DECISIONS.md").read_text(encoding="utf-8"),
             "read_next": ["runs/" + args.id + "/REQUEST.md", "runs/" + args.id + "/sources.json",
                           "stages/01-draft.md" if state["stage"] == "draft" else "stages/02-review-repair.md"
-                          if state["stage"] == "review" else "runs/" + args.id + "/" + (state["authoritative_output"] or "REQUIREMENTS.md")]}, 0
+                          if state["stage"] == "review" else "runs/" + args.id + "/" + (state["authoritative_output"] or "REQUIREMENTS.md")]}
+    return (compact_resume(answer, root, all_changes) if summary else answer), 0
 
 
 def managed_relative(folder, value, text_required=True):
@@ -674,6 +707,8 @@ def parser():
     p.add_argument("--confirm")
     p = commands.add_parser("resume", help="Read checkpoint, applicable decisions, changes and reading route")
     p.add_argument("--id", required=True)
+    p.add_argument("--summary", action="store_true", help="Show live status and decision paths without raw history")
+    p.add_argument("--all-changes", action="store_true", help="Expand the summary to all changed paths")
     p = commands.add_parser("checkpoint", help="Save stage and change audit after performing the stage work")
     p.add_argument("--id", required=True)
     p.add_argument("--stage", required=True, choices=["draft", "review", "complete"])
@@ -713,7 +748,7 @@ def main(argv=None, root=None):
             output, code = globals()[args.command](root, args)
     except (SafetyError, OSError, ValueError, KeyError, TypeError, RuntimeError, EOFError, zipfile.BadZipFile) as exc:
         output, code = {"error": str(exc), "new_run_started": None}, 2
-    print(json.dumps(output, indent=2, ensure_ascii=False))
+    print(canonical(output) if getattr(args, "summary", False) else json.dumps(output, indent=2, ensure_ascii=False))
     return code
 
 

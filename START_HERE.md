@@ -14,7 +14,7 @@ Use Python 3.10+ for managed controls; use the agent or a person for drafting an
 > Read TASKER.md. List existing runs without changing anything.
 
 **Resume:**
-> Read TASKER.md. Resume run <run-id>. Apply operative decisions and inspect changed inputs before continuing.
+> Read TASKER.md. Resume run <run-id> with --summary. Apply operative decisions and inspect changed inputs before continuing.
 
 **Debug:**
 > Read TASKER.md. Debug run <run-id>: <expected and observed results>. Preserve sources and verify the correction.
@@ -31,10 +31,13 @@ Use `py -3` on Windows or `python3` on Debian.
 ```text
 py -3 scripts/tasker.py list
 py -3 scripts/tasker.py start --request "Define requirements for a recurring checklist"
-py -3 scripts/tasker.py resume --id <run-id>
+py -3 scripts/tasker.py resume --id <run-id> --summary
 py -3 scripts/tasker.py --help
 ```
 
+Resume without `--summary` for full history and decisions.
+Add `--all-changes` to the summary for all paths when more than 12 changed.
+Review all changes before resuming work. Saved stage and flags never establish current approval.
 Use --request-file for UTF-8 request bytes and repeat --input for supplied files or folders.
 When active runs exist, choose Archive, Delete, Keep, or Cancel after reviewing their IDs and next actions.
 Preview exact Archive/Delete contents, then separately confirm that action and scope.
@@ -55,5 +58,6 @@ Use --decision-ref only for an actual applicable decision entry.
 Inspect unlock before confirming release of a dead local lock; investigate live or foreign locks separately.
 Copy the complete folder to move existing work; recreate the destination's Python environment as needed.
 Use scaffold for a clean installation or preservation-aware comparison, rather than overwriting user edits.
-Follow [record formats](docs/RECORDS.md) for quality commands and [the file map](docs/FILES.md) for maintenance.
+For quality commands follow [record formats](docs/RECORDS.md).
+For maintenance consult [the file map](docs/FILES.md).
 Follow [verification](BUILD_VERIFICATION.md) for current source checks and evidence limits.

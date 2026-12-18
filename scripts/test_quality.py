@@ -343,4 +343,52 @@ class Quality(unittest.TestCase):
         self.assertEqual(before,(self.root/'learning/lessons.json').read_bytes())
 
 
+
+    def test_summary_keeps_live_status_and_bounds_large_inventories(self):
+        for i in range(36):
+            self.write('extra/%02d.md'%i, 'test')
+        args=('resume','--id',self.id)
+        full=self.cli(*args)
+        short=self.cli(*args,'--summary')
+        self.assertTrue(short['decisions']['index_current'])
+        self.assertTrue(short['changes_truncated'])
+        self.assertEqual(short['change_count'],len(full['changed_since_checkpoint']))
+        self.assertEqual(short['changed_since_checkpoint'],full['changed_since_checkpoint'][:12])
+        expanded=self.cli(*args,'--summary','--all-changes')
+        self.assertFalse(expanded['changes_truncated'])
+        for k in ('current_claims','current_review','read_next','changed_since_checkpoint'):
+            self.assertEqual(expanded[k],full[k])
+        self.assertNotIn('snapshot',short['state'])
+        self.assertIn('snapshot',full['state'])
+        self.assertLess(len(json.dumps(short)),len(json.dumps(full)))
+        self.cli(*args,'--all-changes',code=2)
+        self.assertEqual(full,self.cli(*args))
+
+    def test_changed_decisions_or_index_require_original(self):
+        for relative in ('DECISIONS.md','docs/DECISIONS.md'):
+            path=self.root/relative
+            original=path.read_bytes()
+            path.write_bytes(original+b'\nNew choice')
+            choices=self.cli('resume','--id',self.id,'--summary')['decisions']
+            self.assertFalse(choices['index_current'])
+            self.assertEqual(choices['read_before_work'],['DECISIONS.md',f'runs/{self.id}/DECISIONS.md'])
+            path.write_bytes(original)
+
+    def test_summary_review_and_stale_evidence(self):
+        seed_reviews(self,self.id)
+        args=('review','--id',self.id,'--action','status')
+        self.assertTrue(self.cli(*args,'--summary')['review_complete'])
+        self.write('REQUIREMENTS.md','Changed without recheck')
+        full=self.cli(*args)
+        brief=self.cli(*args,'--summary')
+        self.assertFalse(brief['review_complete'])
+        self.assertEqual(set(brief['needs_attention']),{'practitioner','outside'})
+        self.assertNotIn('reviewers',brief)
+        self.assertEqual(brief['reviewer_count'],2)
+        for key in full.keys()-{'reviewers'}:
+            self.assertEqual(brief[key],full[key])
+        self.cli('review','--id',self.id,'--action','prepare','--summary',code=2)
+        self.assertEqual(full,self.cli(*args))
+
+
 if __name__=='__main__':unittest.main(verbosity=2)

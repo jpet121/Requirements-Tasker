@@ -204,10 +204,21 @@ def close_review(root, folder, entry, args):
     entry['closure'] = closure
 
 
+def status_summary(status):
+    # Preserve validation signature, blockers, legacy limits and readiness.
+    rows = status['reviewers']
+    result = {k: v for k, v in status.items() if k != 'reviewers'}
+    result['reviewer_count'] = len(rows)
+    result['needs_attention'] = [r['id'] for r in rows if not (
+        r['current'] and r['governing_revision'] and r['fresh_context_verified'] and r['disposition'] == 'ready')]
+    return result
+
+
 def review(root, folder, args):
     db = review_db(folder)
     if args.action == 'status':
-        return review_status(root, folder)
+        result = review_status(root, folder)
+        return status_summary(result) if getattr(args, 'summary', False) else result
     if args.action == 'prepare':
         entry = review_registration(root, folder, db, read_record(folder, args.record))
         prepare_context(folder, entry)
@@ -308,8 +319,8 @@ def current_claim(folder, state, key, binding):
         return False
 
 
-def claim_status(root, folder, state):
-    review_current = review_status(root, folder)['review_complete']
+def claim_status(root, folder, state, status=None):
+    review_current = (review_status(root, folder) if status is None else status)['review_complete']
     result = {'review_complete': False, 'user_validated': False, 'owner_approved': False}
     try:
         binding = frozen(root, folder, FINAL)
@@ -697,6 +708,7 @@ def lessons(root, folder, args):
 def add_parsers(commands):
     p=commands.add_parser('review',help='Record source-only contexts, observations, draft release and final closure')
     p.add_argument('--id',required=True); p.add_argument('--action',required=True,choices=['prepare','observe','release','close','status'])
+    p.add_argument('--summary', action='store_true', help='Status only: readiness, signature, blockers and reviewer IDs needing attention')
     p.add_argument('--reviewer'); p.add_argument('--record'); p.add_argument('--file')
     p=commands.add_parser('debug',help='Record evidence and bounded investigation; no mandatory lesson promotion')
     p.add_argument('--id',required=True); p.add_argument('--action',required=True,choices=['record','status'])
@@ -707,6 +719,8 @@ def add_parsers(commands):
 
 
 def dispatch(root,args):
+    if getattr(args, 'summary', False):
+        require(args.command == 'review' and args.action == 'status', '--summary is read-only for review status')
     operations = {'review': partial(review, root), 'debug': debug, 'lessons': partial(lessons, root)}
     operation = operations[args.command]
     readonly = args.action == 'status'

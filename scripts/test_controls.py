@@ -307,6 +307,14 @@ class Controls(unittest.TestCase):
             finally:
                 link.unlink()
 
+    def test_invalid_pid_cannot_unlock(self):
+        path = self.root / ".control/write.lock"
+        for pid in (0, -1, True, 2**32):
+            record = {"token": "e"*32, "pid": pid, "host": socket.gethostname()}
+            tasker.atomic_json(path, record)
+            self.cli("unlock", "--confirm", record["token"], code=2)
+            self.assertEqual(tasker.read_json(path), record)
+
     def test_conflicting_writes_and_dead_lock_recovery(self):
         first = self.start()
         with tasker.writer(self.root):

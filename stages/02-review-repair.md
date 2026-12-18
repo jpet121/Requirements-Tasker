@@ -9,7 +9,8 @@ Follow [review records](../docs/REVIEW_RECORDS.md) for preparation, observation,
 Create separate reviewer contexts without inherited drafting history when available.
 Provide governing original sources and applicable owner decisions before any candidate material.
 Exclude drafts, author dialogue, other findings, answer keys, verification results, and shared lessons initially.
-Restrict reviewers to their authorized context.
+Restrict reviewers to their authorized context. Keep initial contexts, observations, releases, findings and coverage under review/.
+Give reviewers paths within their isolated context. Never paste the author’s resume output into a fresh context.
 Preserve their initial interpretation, expected outcomes, uncertainties, and exceptions before releasing the draft and saved traceability.
 Disclose unavailable or unverified separation; avoid claiming freshness from a role label or session string.
 Introduce relevant lessons only after independent observations.
@@ -38,6 +39,7 @@ Carry sourced execution/language constraints and unknowns into Step 3; distingui
 Keep history and reviewer notes in supporting records.
 
 Account for explicit needs, source every addition or label it proposed, and dispose of material findings.
+Use saved finding IDs and source locations to retrieve affected passages. Expand when dependencies or meaning are unclear.
 Have the actual original reviewers recheck affected findings and all four current final files.
 Preserve closure history and disclose blocked or provisional scope.
 Checkpoint the canonical handoff with actual review evidence and pending issues.

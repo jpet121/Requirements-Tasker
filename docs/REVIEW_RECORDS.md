@@ -50,9 +50,12 @@ Keep reviewed provisional work distinct from readiness for solution selection.
 
 ```text
 py -3 scripts/tasker.py review --id <run-id> --action close --reviewer practitioner --record review/close.json
-py -3 scripts/tasker.py review --id <run-id> --action status
+py -3 scripts/tasker.py review --id <run-id> --action status --summary
 ```
 
+Use status summaries for routing only. Omit `--summary` to inspect sessions, individual dispositions and stale evidence.
+Review detailed rows before rechecks. Match the original reviewer and signature. Do not repeat unrelated discovery.
+Keep the four final artifact checks even when only one finding changed.
 Save rechecks under new report paths; retain closure history.
 For changed decisions or operating methods, add this field using the current status signature:
 
