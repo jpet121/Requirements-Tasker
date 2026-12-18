@@ -56,8 +56,7 @@ py -3 scripts/scaffold.py --target "path/to/Requirements Tasker"
 Supply a nonempty authoritative output and actual evidence before asserting completion or assurance.
 Use --decision-ref only for an actual applicable decision entry.
 Inspect unlock before confirming release of a dead local lock; investigate live or foreign locks separately.
-Copy the complete folder to move existing work; recreate the destination's Python environment as needed.
+Copy the complete folder when moving work. Recreate the environment if the destination lacks compatible Python.
 Use scaffold for a clean installation or preservation-aware comparison, rather than overwriting user edits.
 For quality commands follow [record formats](docs/RECORDS.md).
-For maintenance consult [the file map](docs/FILES.md).
-Follow [verification](BUILD_VERIFICATION.md) for current source checks and evidence limits.
+For maintenance consult [the file map](docs/FILES.md) and BUILD_VERIFICATION.md.

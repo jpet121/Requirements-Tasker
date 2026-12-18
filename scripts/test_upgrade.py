@@ -5,9 +5,7 @@ import test_quality as fixtures
 import tasker
 
 class Upgrade(unittest.TestCase):
-    def setUp(self):
-        self.q=fixtures.Quality('runTest');self.q.setUp();self.addCleanup(self.q.doCleanups)
-        self.folder=self.q.folder;self.root=self.q.root;self.run=self.q.id
+    setUp = fixtures.setup_workspace
     def legacy(self):
         state=tasker.read_json(self.folder/'state.json');state.pop('quality_protocol',None)
         state.update(stage='complete',authoritative_output='REQUIREMENTS.md',review_complete=True,owner_approved=True)

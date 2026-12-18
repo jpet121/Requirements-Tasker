@@ -1,5 +1,6 @@
 """Isolated behavioral fixtures; fictional sessions are not live independence evidence."""
 import json
+from operator import itemgetter
 import subprocess
 import sys
 from pathlib import Path
@@ -40,13 +41,92 @@ def seed_reviews(test,run_id,prefix=''):
         test.cli('review','--id',run_id,'--action','close','--reviewer',name,'--record','review/'+name+'-close.json')
 
 
+def setup_workspace(test):
+    # Keep the operator-selected scratch directory for control tests.
+    workspace = getattr(test, 'workspace', None)
+    if workspace is not None:
+        workspace.mkdir(parents=True, exist_ok=True)
+    temp = tempfile.TemporaryDirectory(prefix='tasker-test-', dir=workspace)
+    test.addCleanup(temp.cleanup)
+    test.temp = temp
+    test.base = Path(temp.name)
+    test.root = test.base / ('fixture' if workspace is not None else 'tasker')
+    install(SOURCE, test.root)
+    if workspace is not None:
+        return
+    client = test if isinstance(test, Quality) else Quality('runTest')
+    client.root = test.root
+    client.id = client.cli('start', '--request', 'Define testable requirements and boundaries for a short recurring checklist')['new_run_started']
+    client.folder = client.root / 'runs' / client.id
+    if client is not test:
+        test.q = client
+        test.folder = client.folder
+        test.run = client.id
+
+
 class Quality(unittest.TestCase):
-    def setUp(self):
-        self.temp=tempfile.TemporaryDirectory(prefix='solution-quality-')
-        self.addCleanup(self.temp.cleanup)
-        self.root=Path(self.temp.name)/'tasker'; install(SOURCE,self.root)
-        self.id=self.cli('start','--request','Define testable requirements and boundaries for a short recurring checklist')['new_run_started']
-        self.folder=self.root/'runs'/self.id
+
+    def test_input_snapshot_boundaries(self):
+        from types import SimpleNamespace
+        path = self.folder / 'proof'
+        path.mkdir()
+        request = path / 'request.txt'
+        request.write_bytes(b'first')
+        before = tasker.input_spec(path)['inventory']['files']
+        self.assertEqual(tasker.input_spec(request)['inventory'], before['request.txt'])
+        args = SimpleNamespace(request_file=request, request=None, input=[path], title=None)
+        spec = tasker.request_spec(args)
+        request.write_bytes(b'second')
+        after = tasker.request_spec(args)
+        self.assertEqual(tasker.changes(before, after['inputs'][0]['inventory']['files']),
+                         [{'path': 'request.txt', 'change': 'modified'}])
+        with self.assertRaises(tasker.SafetyError):
+            tasker.create_run(self.root, spec)
+        self.assertEqual([self.id], [r['id'] for r in tasker.active(self.root)])
+
+    def test_debug_continuation_content_identity(self):
+        history = [{'evidence': [], 'continuation_evidence': [{'sha256': 'old'}]}]
+        data = {'continuation': {'kind': 'new_evidence', 'detail': 'Repeat observation'}}
+        with self.assertRaises(tasker.SafetyError):
+            quality.debug_continuation(self.folder, data, history, [{'sha256': 'old'}])
+        self.assertEqual(quality.debug_continuation(self.folder, data, history, [{'sha256': 'new'}]), [])
+        self.assertEqual(quality.debug_status(self.folder)['issues'], [])
+
+    def test_context_inventory_and_identity(self):
+        path = self.folder / 'review/contexts/fixture'
+        path.mkdir()
+        record = dict(run=self.id, path='review/contexts/fixture', inventory=tasker.inventory(path))
+        self.assertTrue(quality.context_current(self.root, record))
+        (path / 'extra').touch()
+        self.assertFalse(quality.context_current(self.root, record))
+
+    def test_advisory_match_cannot_authorize_use(self):
+        from types import SimpleNamespace
+        saved = self.candidate()
+        db = tasker.read_json(self.root / 'learning/lessons.json')
+        item = db['lessons'][0]
+        args = SimpleNamespace(facts=self.write('facts.json', item['scope']))
+        self.assertEqual(quality.similar(db, item), [])
+        result = quality.match_lessons(self.root, self.folder, db, args)
+        self.assertEqual(result['skipped'][0]['id'], saved['id'])
+        with self.assertRaises(tasker.SafetyError):
+            quality.use_lesson(self.root, self.folder, item, {}, args)
+        self.write('facts.json', {'task': 'unrelated'})
+        self.assertEqual(quality.match_lessons(self.root, self.folder, db, args)['skipped'], [])
+        with self.assertRaises(tasker.SafetyError):
+            quality.use_lesson(self.root, self.folder, dict(item, status='retired'), {}, args)
+        self.assertFalse((self.folder / 'learning.json').exists())
+
+
+    def test_summary_preserves_blockers_without_mutating_rows(self):
+        legacy = {'reviewers': [], 'debug_blockers': ['open']}
+        self.assertEqual(quality.status_summary(legacy)['debug_blockers'], ['open'])
+        legacy['reviewers'].append({'id': 'old', 'current': False})
+        self.assertEqual(quality.status_summary(legacy)['needs_attention'], ['old'])
+        self.assertEqual(len(legacy['reviewers']), 1)
+
+
+    setUp = setup_workspace
 
     def cli(self,*args,code=0):
         result=subprocess.run([sys.executable,'-B',str(self.root/'scripts/tasker.py'),*args],
@@ -343,7 +423,6 @@ class Quality(unittest.TestCase):
         self.assertEqual(before,(self.root/'learning/lessons.json').read_bytes())
 
 
-
     def test_summary_keeps_live_status_and_bounds_large_inventories(self):
         for i in range(36):
             self.write('extra/%02d.md'%i, 'test')
@@ -358,9 +437,9 @@ class Quality(unittest.TestCase):
         self.assertFalse(expanded['changes_truncated'])
         grouped=self.cli(*args,'--summary','--group-changes')
         groups=grouped.pop('changes_by_type_and_directory')
-        rows=[dict(change=k,path=(prefix+'/' if prefix else '')+name)
+        rows=[dict(change=k,path='/'.join(filter(None, (prefix, name))))
               for k,dirs in groups.items() for prefix,names in dirs.items() for name in names]
-        grouped['changed_since_checkpoint']=sorted(rows,key=lambda row:row['path'])
+        grouped['changed_since_checkpoint']=sorted(rows,key=itemgetter('path'))
         self.assertEqual(expanded,grouped)
         self.cli(*args,'--group-changes',code=2)
         self.cli(*args,'--summary','--all-changes','--group-changes',code=2)
