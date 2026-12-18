@@ -36,7 +36,7 @@ py -3 scripts/tasker.py --help
 ```
 
 Resume without `--summary` for full history and decisions.
-Add `--all-changes` to the summary for all paths when more than 12 changed.
+For all paths add `--group-changes` or `--all-changes` to the summary. Grouped output replaces the flat list. Join each directory and filename with /, omitting the separator for the empty root. Sort by path to recover flat order.
 Review all changes before resuming work. Saved stage and flags never establish current approval.
 Use --request-file for UTF-8 request bytes and repeat --input for supplied files or folders.
 When active runs exist, choose Archive, Delete, Keep, or Cancel after reviewing their IDs and next actions.

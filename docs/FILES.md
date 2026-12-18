@@ -1,11 +1,11 @@
 # Locate maintained files and preserved data
 
-Enter through AGENTS.md, TASKER.md, and START_HERE.md.
-Use root DECISIONS.md for lasting choices and docs/DECISIONS.md for recording/application guidance.
-Use stages/01-draft.md and stages/02-review-repair.md for work sequence and handoff shape.
-Use docs/RECORDS.md to select review, debug, or lesson record formats.
-Use docs/DEBUG-LEARNING.md for semantic boundaries and relevant learning.
-Keep shared domain evidence under references/; follow references/README.md.
+Enter through [AGENTS.md](../AGENTS.md), [TASKER.md](../TASKER.md), and [START_HERE.md](../START_HERE.md).
+Use [root decisions](../DECISIONS.md) for lasting choices and [docs/DECISIONS.md](DECISIONS.md) for recording/application guidance.
+Use [stages/01-draft.md](../stages/01-draft.md) and [stages/02-review-repair.md](../stages/02-review-repair.md) for work sequence and handoff shape.
+Use [docs/RECORDS.md](RECORDS.md) to select review, debug, or lesson record formats.
+Use [docs/DEBUG-LEARNING.md](DEBUG-LEARNING.md) for semantic boundaries and relevant learning.
+Keep shared domain evidence under references/; follow [references/README.md](../references/README.md).
 
 Run scripts/tasker.py for managed operations and scripts/scaffold.py for clean installation/comparison.
 Keep scripts/quality.py with tasker.py for content-bound evidence operations.

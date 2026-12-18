@@ -489,6 +489,15 @@ def start(root, args):
 DECISION_INDEX = "363c61574f0a14521855926f49f02471b03862ed0ac6ac7c690585376cbb6808"
 
 
+def grouped_paths(changes):
+    """Preserve path spelling. Sort joined paths to recover the original order."""
+    groups = {}
+    for row in changes:
+        folder, _, name = row["path"].rpartition("/")
+        groups.setdefault(row["change"], {}).setdefault(folder, []).append(name)
+    return groups
+
+
 def compact_resume(answer, root, all_changes):
     saved = answer["state"]
     # Saved claims can be stale. Expose live claims separately, never silently endorse old flags.
@@ -515,6 +524,8 @@ def compact_resume(answer, root, all_changes):
 def resume(root, args):
     summary = getattr(args, "summary", False)
     all_changes = getattr(args, "all_changes", False)
+    grouped = getattr(args, "group_changes", False)
+    require(not grouped or (summary and not all_changes), "Use --group-changes with --summary alone")
     require(summary or not all_changes, "--all-changes requires --summary")
     folder = run_path(root, args.id)
     state = read_json(folder / "state.json")
@@ -530,7 +541,11 @@ def resume(root, args):
             "read_next": ["runs/" + args.id + "/REQUEST.md", "runs/" + args.id + "/sources.json",
                           "stages/01-draft.md" if state["stage"] == "draft" else "stages/02-review-repair.md"
                           if state["stage"] == "review" else "runs/" + args.id + "/" + (state["authoritative_output"] or "REQUIREMENTS.md")]}
-    return (compact_resume(answer, root, all_changes) if summary else answer), 0
+    if summary:
+        compact_resume(answer, root, all_changes or grouped)
+    if grouped:
+        answer["changes_by_type_and_directory"] = grouped_paths(answer.pop("changed_since_checkpoint"))
+    return answer, 0
 
 
 def managed_relative(folder, value, text_required=True):
@@ -708,6 +723,7 @@ def parser():
     p = commands.add_parser("resume", help="Read checkpoint, applicable decisions, changes and reading route")
     p.add_argument("--id", required=True)
     p.add_argument("--summary", action="store_true", help="Show live status and decision paths without raw history")
+    p.add_argument("--group-changes", action="store_true", help="All summary paths by change, directory and filename")
     p.add_argument("--all-changes", action="store_true", help="Expand the summary to all changed paths")
     p = commands.add_parser("checkpoint", help="Save stage and change audit after performing the stage work")
     p.add_argument("--id", required=True)

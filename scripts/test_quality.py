@@ -356,6 +356,14 @@ class Quality(unittest.TestCase):
         self.assertEqual(short['changed_since_checkpoint'],full['changed_since_checkpoint'][:12])
         expanded=self.cli(*args,'--summary','--all-changes')
         self.assertFalse(expanded['changes_truncated'])
+        grouped=self.cli(*args,'--summary','--group-changes')
+        groups=grouped.pop('changes_by_type_and_directory')
+        rows=[dict(change=k,path=(prefix+'/' if prefix else '')+name)
+              for k,dirs in groups.items() for prefix,names in dirs.items() for name in names]
+        grouped['changed_since_checkpoint']=sorted(rows,key=lambda row:row['path'])
+        self.assertEqual(expanded,grouped)
+        self.cli(*args,'--group-changes',code=2)
+        self.cli(*args,'--summary','--all-changes','--group-changes',code=2)
         for k in ('current_claims','current_review','read_next','changed_since_checkpoint'):
             self.assertEqual(expanded[k],full[k])
         self.assertNotIn('snapshot',short['state'])
