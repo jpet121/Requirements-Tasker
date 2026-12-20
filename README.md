@@ -1,21 +1,39 @@
 # Requirements Tasker
 
-Turn requests and supplied evidence into reviewed requirements and clear acceptance criteria.
-Use a capable file-access agent or person for interpretation, drafting, and review.
-Use Python standard-library controls for saved runs, evidence, recovery, decisions, debugging, and advisory learning.
-Expect no automatic LLM calls, paid API dependency, or generated requirements from the CLI alone.
+Turn requests and evidence into testable acceptance criteria during requirements review so teams agree on scope before development.
 
-## Start
+**Who it helps**
 
-Clone this repository or extract its source ZIP. Install Python 3.10 or newer.
-Run from the extracted folder:
+Analysts and developers who agree on project scope.
 
-```sh
-python -B scripts/scaffold.py --target .
-python -B scripts/tasker.py list
-```
+## Why it matters
 
-Use `py -3` on Windows or `python3` on Debian when needed.
+A vague request gives testers no clear way to decide when work is complete.
+
+Each review connects the requested outcome to evidence and a check.
+
+## Quick start
+
+Use Python 3.10 or later and a local project copy.
+
+1. Run `python -B scripts/scaffold.py --target .` in the extracted folder.
+2. Run `python -B scripts/tasker.py list`.
+
+**Expected result**
+
+You can see the saved runs or confirm the list is empty.
+
+## Limits
+
+A person or agent must draft and review the requirements.
+
+## Help
+
+See [Start here](START_HERE.md) for the first request.
+
+## Start a run
+
+Use `py -3` on Windows or `python3` on Linux when needed.
 Expect an empty `active_runs` list in a fresh checkout.
 Open this folder in your agent and supply:
 
