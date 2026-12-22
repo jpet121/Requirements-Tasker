@@ -19,6 +19,12 @@ class PublicPackage(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.base=Path(self.tmp.name);self.root=self.base/'source'
         install(ROOT,self.root)
+        # Release checks need the complete source checkout, including CI files.
+        for name in public_files(ROOT):
+            target = self.root / name
+            if not target.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / name, target)
     def test_source_zip_exact_allowlist_and_empty_defaults(self):
         (self.root/'runs/private.txt').write_text('Fictional working data that must not ship',encoding='utf-8')
         result=build_release(self.root,self.base/'release')

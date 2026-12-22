@@ -9,10 +9,10 @@ import sys
 sys.dont_write_bytecode = True
 from tasker import base_check, SafetyError, safe_component, writer, require
 
-PROGRAM = ['.gitattributes', '.github/workflows/ci.yml', '.gitignore', '.tasker.json', 'AGENTS.md', 'BUILD_VERIFICATION.md', 'DECISIONS.md', 'LICENSE', 'PUBLIC_FILES.json', 'README.md', 'START_HERE.md', 'TASKER.md', 'VERSION', 'docs/DEBUG-LEARNING.md', 'docs/DEBUG_RECORDS.md', 'docs/DECISIONS.md', 'docs/FILES.md', 'docs/LESSON_RECORDS.md', 'docs/RECORDS.md', 'docs/REVIEW_RECORDS.md', 'examples/REQUEST.md', 'examples/REQUIREMENTS.md', 'learning/lessons.json', 'references/README.md', 'scripts/check_public.py', 'scripts/package_release.py', 'scripts/quality.py', 'scripts/scaffold.py', 'scripts/tasker.py', 'scripts/test_controls.py', 'scripts/test_public.py', 'scripts/test_quality.py', 'scripts/test_redteam.py', 'scripts/test_upgrade.py', 'stages/01-draft.md', 'stages/02-review-repair.md']
+PROGRAM = ['.tasker.json', 'AGENTS.md', 'DECISIONS.md', 'LICENSE', 'README.md', 'START_HERE.md', 'TASKER.md', 'VERSION', 'docs/DEBUG-LEARNING.md', 'docs/DEBUG_RECORDS.md', 'docs/DECISIONS.md', 'docs/FILES.md', 'docs/LESSON_RECORDS.md', 'docs/RECORDS.md', 'docs/REVIEW_RECORDS.md', 'learning/lessons.json', 'references/README.md', 'scripts/quality.py', 'scripts/scaffold.py', 'scripts/tasker.py', 'stages/01-draft.md', 'stages/02-review-repair.md']
 
 
-DIRECTORIES = (".github", ".github/workflows", "examples", "runs", "archives", "references", "stages", "scripts", ".control", "learning", "docs", "verification", "build", "build/checkpoints")
+DIRECTORIES = ("runs", "archives", "references", "stages", "scripts", ".control", "learning", "docs", "verification", "build", "build/checkpoints")
 
 
 def prepare_install(source, target):

@@ -32,7 +32,7 @@ Preserve IDs and exclusions. Deliver reviewed REQUIREMENTS.md. Stop before solut
 
 Read [START_HERE.md](START_HERE.md) for Start, List, Resume, and debugging.
 Find REQUIREMENTS.md under the selected `runs/<run-id>/`.
-Read [TASKER.md](TASKER.md), [record formats](docs/RECORDS.md), and [verification](BUILD_VERIFICATION.md).
+Read [TASKER.md](TASKER.md) and [record formats](docs/RECORDS.md).
 
 ## Preserve control and privacy
 

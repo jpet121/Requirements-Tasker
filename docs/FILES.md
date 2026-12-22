@@ -9,7 +9,6 @@ Keep shared domain evidence under references/; follow [references/README.md](../
 
 Run scripts/tasker.py for managed operations and scripts/scaffold.py for clean installation/comparison.
 Keep scripts/quality.py with tasker.py for content-bound evidence operations.
-Run scripts/test_controls.py, test_quality.py, test_redteam.py, and test_upgrade.py in isolated fixtures.
 Read scaffold.PROGRAM for the complete maintained installation inventory.
 Keep .tasker.json as the root identity and learning/lessons.json as the sanitized registry.
 
@@ -18,5 +17,3 @@ Preserve archive ZIPs and receipts under archives/ and control journals under .c
 Keep managed data paths intact; avoid flattening evidence paths to satisfy source-tree metrics.
 Treat build/ and verification/ as maintenance evidence, separate from active work or reviewer source context.
 Follow recorded path pointers after consolidating historical build material.
-
-Read README.md for public setup and BUILD_VERIFICATION.md for checks.
