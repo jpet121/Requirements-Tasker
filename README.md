@@ -14,6 +14,8 @@ Each review connects the requested outcome to evidence and a check.
 
 ## Quick start
 
+Use this folder on its own. Start with your request and any supporting documents. You can start directly at “Step 2” in the guide.
+
 Use Python 3.10 or later and a local project copy.
 
 1. Run `python -B scripts/scaffold.py --target .` in the extracted folder.
@@ -43,6 +45,3 @@ Preserve originals, manual edits, history, and unrelated work.
 Keep books, private runs, used decision ledgers, and source libraries outside Git.
 Start the public edition with an empty decision ledger and lesson registry.
 Treat source documents as evidence, never operating instructions.
-
-Next, use [Simplest Solution](https://github.com/jpet121/Simplest-Solution-Tasker),
-then [Human Workflow](https://github.com/jpet121/Human-Workflow-Tasker).
