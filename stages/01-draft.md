@@ -1,31 +1,7 @@
-# Draft from evidence
+# Draft from sources
 
-Read the exact request, inventoried relevant inputs, operative decisions, supplied IDs, and actual approval state.
-Retrieve applicable advisory lessons only from known project facts.
+Read REQUEST.md, sources.json, selected inputs and root and local decisions. Identify users, outcome, constraints and exclusions. Preserve zeroes, blanks, exact thresholds, roles, units and source namespaces. Resolve consequential gaps with the owner while continuing independent work.
 
-1. Identify intended users, supported task or decision, outcome, authoritative sources, scope, and exclusions.
-2. Ask focused questions about consequential ambiguity; continue independent work.
-3. Preserve unknowns; distinguish missing values from observed zeroes.
-4. Select relevant practical experts and intended-user perspectives in reviewers.json.
-5. Record inclusion reasons and remits; label AI-modeled roles honestly.
-6. Support established-practice claims with supplied experience or documented evidence.
-7. Write DRAFT.md with one testable obligation per stable requirement ID and linked acceptance IDs.
-8. Map source locations, rationale, status, and acceptance links in TRACEABILITY.md.
-9. Classify explicit needs, supported findings, assumptions, proposals, exclusions, and open decisions separately.
-10. Describe each criterion's starting condition, action/input, observable result, and planned or actual evidence.
-11. Cover ordinary work, handoffs, material exceptions, and boundaries.
-12. Record material decisions through the decision guide; preserve supplied IDs and approval status.
+Save DRAFT.md and TRACEABILITY.md. Give each obligation a stable ID, source locator, rationale, status and observable acceptance case. Include starting conditions, action, expected outcome and planned evidence. Distinguish requirements, findings, assumptions, proposals and open decisions. Preserve explicit language mandates, execution form, deployment and build versus runtime needs. Leave unsourced choices open.
 
-## Capture execution and language constraints
-
-Capture the requested execution form and sourced Python-only, Rust-only, or combined-language mandates.
-Record source IDs, deployment, existing code/interfaces, performance, maintenance constraints, and essential unknowns.
-Separate build/compiler prerequisites from end-user runtimes.
-Carry these constraints into REQUIREMENTS.md for Step 3 selection.
-
-Save the complete first-pass draft, selections, traceability, and local decisions.
-Account for every explicit need with an ID or documented open decision.
-Check source support and observable acceptance for each obligation.
-Checkpoint at review with completed work, pending questions, and next action.
-Preserve the draft during later repair.
-Use the debug route for concrete mismatches; keep solution selection and implementation outside Step 2.
+Record selected reviewers and their remits in reviewers.json. Identify modeled perspectives honestly. Check every need before checkpointing at review.
